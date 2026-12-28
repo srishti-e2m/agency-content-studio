@@ -1,6 +1,6 @@
 """LangGraph: recall -> write -> check -> (rewrite, max 2) -> done."""
 from typing import TypedDict
-
+import time
 from langgraph.graph import END, START, StateGraph
 
 MAX_REWRITES = 2
@@ -15,6 +15,14 @@ class State(TypedDict):
     issues: str
     rewrites: int
 
+def timed(name, step):
+    def node(state: State):
+        start = time.time()
+        print(f"{name}: started", flush=True)
+        result = step(state)
+        print(f"{name}: done in {time.time() - start:.1f}s", flush=True)
+        return result
+    return node
 
 def build_graph(llm, memory):
     def recall(state: State):
@@ -28,6 +36,7 @@ def build_graph(llm, memory):
         return (f"Brand: {state['client']}\n"
                 "Feedback is listed oldest first. It overrides the tone and rules, "
                 "and newer feedback wins.\n"
+                "Never invent offers, prices, dates or opening hours.\n"
                 f"Request: {state['request']}\n")
 
     def write(state: State):
@@ -49,9 +58,9 @@ def build_graph(llm, memory):
         return "write" if state["issues"] and state["rewrites"] < MAX_REWRITES else END
 
     g = StateGraph(State)
-    g.add_node("recall", recall)
-    g.add_node("write", write)
-    g.add_node("check", check)
+    g.add_node("recall", timed("recall", recall))
+    g.add_node("write", timed("write", write))
+    g.add_node("check", timed("check", check))
     g.add_edge(START, "recall")
     g.add_edge("recall", "write")
     g.add_edge("write", "check")

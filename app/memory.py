@@ -15,7 +15,7 @@ def _ns(client_id: str) -> str:
 
 class Memory:
     def __init__(self, sdk=None):
-        self.sdk = sdk or Supermemory()   # reads SUPERMEMORY_API_KEY
+        self.sdk = sdk or Supermemory(timeout=20, max_retries=1)   # reads SUPERMEMORY_API_KEY
 
     def get_client(self, client_id: str) -> dict | None:
         try:

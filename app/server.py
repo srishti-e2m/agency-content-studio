@@ -23,7 +23,8 @@ def memory() -> Memory:
 @lru_cache
 def graph():
     llm = ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
+    model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+    timeout=30, max_retries=1)
     return build_graph(llm, memory())
 
 
