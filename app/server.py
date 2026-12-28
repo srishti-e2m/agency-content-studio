@@ -1,0 +1,80 @@
+"""The MCP server Claude talks to."""
+import os
+from functools import lru_cache
+
+import uvicorn
+from dotenv import load_dotenv
+from fastmcp import FastMCP
+from langchain_google_genai import ChatGoogleGenerativeAI
+from starlette.responses import PlainTextResponse
+
+from app.graph import build_graph, run
+from app.memory import Memory
+
+load_dotenv()
+mcp = FastMCP("Agency Content Studio")
+
+
+@lru_cache
+def memory() -> Memory:
+    return Memory()
+
+
+@lru_cache
+def graph():
+    llm = ChatGoogleGenerativeAI(
+        model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
+    return build_graph(llm, memory())
+
+
+@mcp.tool
+def add_client(client_id: str, name: str, tone: str, audience: str,
+               rules: list[str]) -> str:
+    """Create or update a client's brand profile. client_id example: chai-corner"""
+    old = memory().get_client(client_id) or {}
+    memory().save_client(client_id, {
+        "name": name, "tone": tone, "audience": audience, "rules": rules,
+        "feedback": old.get("feedback", [])})
+    return f"Saved {name}."
+
+
+@mcp.tool
+def create_post(client_id: str, request: str) -> dict:
+    """Draft a social media post for a saved client. Show the draft to the user."""
+    result = run(graph(), client_id, request)
+    return {"draft": result["draft"], "unresolved_issues": result["issues"],
+            "rewrites": result["rewrites"]}
+
+
+@mcp.tool
+def review_post(client_id: str, draft: str, approved: bool,
+                feedback: str = "") -> str:
+    """Record the user's verdict. Call only after the user has reviewed a draft.
+    feedback is remembered for all future posts of this client."""
+    client = memory().get_client(client_id)
+    if client is None:
+        raise ValueError("Unknown client. Call add_client first.")
+    if feedback:
+        client["feedback"].append(feedback)
+        memory().save_client(client_id, client)
+    if approved:
+        memory().save_approved(client_id, draft)
+    return "Saved." if feedback or approved else "Nothing to save."
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health(_request):
+    return PlainTextResponse("ok")
+
+
+def main():
+    secret = os.getenv("MCP_SECRET", "")
+    if len(secret) < 24:
+        raise SystemExit("Set MCP_SECRET to at least 24 random characters.")
+    app = mcp.http_app(path=f"/mcp/{secret}", stateless_http=True)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")),
+                access_log=False)   # keeps the secret out of request logs
+
+
+if __name__ == "__main__":
+    main()

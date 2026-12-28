@@ -1,0 +1,64 @@
+"""LangGraph: recall -> write -> check -> (rewrite, max 2) -> done."""
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+MAX_REWRITES = 2
+
+
+class State(TypedDict):
+    client_id: str
+    request: str
+    client: dict
+    examples: list[str]
+    draft: str
+    issues: str
+    rewrites: int
+
+
+def build_graph(llm, memory):
+    def recall(state: State):
+        client = memory.get_client(state["client_id"])
+        if client is None:
+            raise ValueError("Unknown client. Call add_client first.")
+        return {"client": client,
+                "examples": memory.related(state["client_id"], state["request"])}
+
+    def brief(state: State) -> str:
+        return (f"Brand: {state['client']}\n"
+                "Feedback is listed oldest first. It overrides the tone and rules, "
+                "and newer feedback wins.\n"
+                f"Request: {state['request']}\n")
+
+    def write(state: State):
+        prompt = ("Write one social media post.\n" + brief(state) +
+                  f"Past material, for reference only: {state['examples']}\n")
+        if state["issues"]:
+            prompt += f"Previous draft: {state['draft']}\nFix: {state['issues']}\n"
+        rewrites = state["rewrites"] + (1 if state["issues"] else 0)
+        return {"draft": llm.invoke(prompt + "Return only the post.").text.strip(),
+                "rewrites": rewrites}
+
+    def check(state: State):
+        reply = llm.invoke(
+            "Check the post against the brand and request.\n" + brief(state) +
+            f"Post: {state['draft']}\nReply PASS, or list what to fix.").text.strip()
+        return {"issues": "" if reply.upper().startswith("PASS") else reply}
+
+    def route(state: State):
+        return "write" if state["issues"] and state["rewrites"] < MAX_REWRITES else END
+
+    g = StateGraph(State)
+    g.add_node("recall", recall)
+    g.add_node("write", write)
+    g.add_node("check", check)
+    g.add_edge(START, "recall")
+    g.add_edge("recall", "write")
+    g.add_edge("write", "check")
+    g.add_conditional_edges("check", route, ["write", END])
+    return g.compile()
+
+
+def run(graph, client_id: str, request: str) -> State:
+    return graph.invoke({"client_id": client_id, "request": request, "client": {},
+                         "examples": [], "draft": "", "issues": "", "rewrites": 0})
