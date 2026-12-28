@@ -31,9 +31,12 @@ def memory() -> Memory:
 
 @lru_cache
 def graph():
-    llm = ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
-        timeout=30, max_retries=1)
+    primary_name = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    fallback_name = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+    llm = ChatGoogleGenerativeAI(model=primary_name, timeout=30, max_retries=1)
+    if fallback_name and fallback_name != primary_name:
+        backup = ChatGoogleGenerativeAI(model=fallback_name, timeout=30, max_retries=1)
+        llm = llm.with_fallbacks([backup])
     return build_graph(llm, memory())
 
 
@@ -51,10 +54,15 @@ def add_client(client_id: str, name: str, tone: str, audience: str,
 
 @mcp.tool
 def create_post(client_id: str, request: str) -> dict:
-    """Draft a social media post for a saved client. Show the draft to the user."""
+    """Draft a social media post for a saved client. Show the draft to the user.
+    If follow_up is non-empty, ask the user those questions and save their answer via review_post."""
     result = run(graph(), client_id, request)
-    return {"draft": result["draft"], "unresolved_issues": result["issues"],
-            "rewrites": result["rewrites"]}
+    return {
+        "draft": result["draft"],
+        "unresolved_issues": result["issues"],
+        "follow_up": result.get("follow_up", ""),
+        "rewrites": result["rewrites"],
+    }
 
 
 @mcp.tool

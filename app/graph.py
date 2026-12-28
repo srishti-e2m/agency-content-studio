@@ -16,6 +16,7 @@ class State(TypedDict):
     examples: list[str]
     draft: str
     issues: str
+    follow_up: str
     rewrites: int
 
 
@@ -57,12 +58,26 @@ def build_graph(llm, memory):
                 "rewrites": rewrites}
 
     def check(state: State):
-        reply = llm.invoke(
-            "Check the post against the brand and request.\n" + brief(state) +
-            f"Post: {state['draft']}\nReply PASS, or list what to fix.").text.strip()
-        return {"issues": "" if reply.upper().startswith("PASS") else reply}
+        try:
+            reply = llm.invoke(
+                "Check the post against the brand and request.\n" + brief(state) +
+                f"Post: {state['draft']}\n"
+                "Reply PASS, or list what to fix. "
+                "If details (offer, price, date, hours) are missing or [bracketed], "
+                "add on a new line: FOLLOW_UP: <1-2 short questions for the client>").text.strip()
+            verdict, _, follow_up = reply.partition("FOLLOW_UP:")
+            verdict = verdict.strip()
+            return {
+                "issues": "" if verdict.upper().startswith("PASS") else verdict,
+                "follow_up": follow_up.strip(),
+            }
+        except Exception as exc:
+            print(f"check fallback (keeping draft): {exc}", flush=True)
+            return {"issues": "Rule check skipped (model unavailable).", "follow_up": ""}
 
     def route(state: State):
+        if state["issues"] == "Rule check skipped (model unavailable).":
+            return END
         return "write" if state["issues"] and state["rewrites"] < MAX_REWRITES else END
 
     g = StateGraph(State)
@@ -78,4 +93,4 @@ def build_graph(llm, memory):
 
 def run(graph, client_id: str, request: str) -> State:
     return graph.invoke({"client_id": client_id, "request": request, "client": {},
-                         "examples": [], "draft": "", "issues": "", "rewrites": 0})
+                         "examples": [], "draft": "", "issues": "", "follow_up": "", "rewrites": 0})

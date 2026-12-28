@@ -35,6 +35,10 @@ class Memory:
         self.sdk.add(_ns(client_id), content=f"Approved post:\n{post}")
 
     def related(self, client_id: str, query: str) -> list[str]:
-        found = self.sdk.search(_ns(client_id), query=query, limit=3,
-                                search_mode="hybrid")
-        return [r.memory or r.chunk for r in found.results if r.memory or r.chunk]
+        try:
+            found = self.sdk.search(_ns(client_id), query=query, limit=3,
+                                    search_mode="hybrid")
+            return [r.memory or r.chunk for r in found.results if r.memory or r.chunk]
+        except Exception as exc:
+            print(f"memory.related fallback (returning []): {exc}", flush=True)
+            return []

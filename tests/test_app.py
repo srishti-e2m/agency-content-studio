@@ -95,3 +95,33 @@ def test_concurrent_feedback(monkeypatch):
         f2.result()
 
     assert sorted(server.get_client("a")["feedback"]) == ["fb1", "fb2"]
+
+
+def test_related_fallback():
+    class BrokenSearchSDK(FakeSDK):
+        def search(self, ns, **_):
+            raise RuntimeError("Supermemory search timeout")
+
+    m = Memory(BrokenSearchSDK())
+    assert m.related("a", "rainy day") == []
+
+
+def test_check_fallback():
+    class FlakyCheckLLM:
+        def invoke(self, prompt):
+            if prompt.startswith("Check"):
+                raise RuntimeError("429 rate limit")
+            return NS(text="draft")
+
+    res = run(build_graph(FlakyCheckLLM(), saved()), "a", "hi")
+    assert res["draft"] == "draft"
+    assert res["rewrites"] == 0
+    assert "skipped" in res["issues"]
+
+
+def test_follow_up_extracted():
+    llm = FakeLLM("PASS\nFOLLOW_UP: What is the discount percentage and end date?")
+    res = run(build_graph(llm, saved()), "a", "Write a sale post")
+    assert res["rewrites"] == 0
+    assert res["issues"] == ""
+    assert "discount percentage" in res["follow_up"]
