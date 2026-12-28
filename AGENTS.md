@@ -5,7 +5,7 @@ Explain each change simply and casually, and why, before making it.
 
 Use case: a content studio for a digital agency that remembers each client's
 tone and feedback. Flow: recall -> write -> check -> rewrite (max 2).
-MCP tools: add_client, create_post, review_post.
+MCP tools: add_client, create_post, review_post, get_client, remove_feedback.
 
 Rules:
 - Supermemory v5 only (namespaces). Never v3/v4 or containerTag.

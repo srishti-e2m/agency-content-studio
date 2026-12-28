@@ -58,3 +58,13 @@ def test_clients_are_separate():
 def test_bad_id():
     with pytest.raises(ValueError):
         saved().get_client("../x")
+
+
+def test_feedback_tools(monkeypatch):
+    from app import server
+    m = saved()
+    monkeypatch.setattr(server, "memory", lambda: m)
+    server.review_post("a", "draft", approved=False, feedback="be casual")
+    assert server.get_client("a")["feedback"] == ["be casual"]
+    server.remove_feedback("a", "be casual")
+    assert server.get_client("a")["feedback"] == []

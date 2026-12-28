@@ -1,9 +1,12 @@
 """LangGraph: recall -> write -> check -> (rewrite, max 2) -> done."""
-from typing import TypedDict
 import time
+from datetime import datetime, timedelta, timezone
+from typing import TypedDict
+
 from langgraph.graph import END, START, StateGraph
 
 MAX_REWRITES = 2
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 class State(TypedDict):
@@ -15,6 +18,7 @@ class State(TypedDict):
     issues: str
     rewrites: int
 
+
 def timed(name, step):
     def node(state: State):
         start = time.time()
@@ -23,6 +27,7 @@ def timed(name, step):
         print(f"{name}: done in {time.time() - start:.1f}s", flush=True)
         return result
     return node
+
 
 def build_graph(llm, memory):
     def recall(state: State):
@@ -36,6 +41,9 @@ def build_graph(llm, memory):
         return (f"Brand: {state['client']}\n"
                 "Feedback is listed oldest first. It overrides the tone and rules, "
                 "and newer feedback wins.\n"
+                f"Today is {datetime.now(IST):%d %B %Y}. If the request is for an "
+                "event that has passed, write for its next occurrence "
+                "without guessing the date.\n"
                 "Never invent offers, prices, dates or opening hours.\n"
                 f"Request: {state['request']}\n")
 

@@ -23,8 +23,8 @@ def memory() -> Memory:
 @lru_cache
 def graph():
     llm = ChatGoogleGenerativeAI(
-    model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
-    timeout=30, max_retries=1)
+        model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+        timeout=30, max_retries=1)
     return build_graph(llm, memory())
 
 
@@ -61,6 +61,27 @@ def review_post(client_id: str, draft: str, approved: bool,
     if approved:
         memory().save_approved(client_id, draft)
     return "Saved." if feedback or approved else "Nothing to save."
+
+
+@mcp.tool
+def get_client(client_id: str) -> dict:
+    """Show a client's saved brand profile and all remembered feedback."""
+    client = memory().get_client(client_id)
+    if client is None:
+        raise ValueError("Unknown client. Call add_client first.")
+    return client
+
+
+@mcp.tool
+def remove_feedback(client_id: str, feedback: str) -> str:
+    """Delete one remembered feedback line. Only when the user asks.
+    Pass the exact text as shown by get_client."""
+    client = get_client(client_id)
+    if feedback not in client["feedback"]:
+        raise ValueError("No such feedback. Call get_client for the exact text.")
+    client["feedback"].remove(feedback)
+    memory().save_client(client_id, client)
+    return "Removed."
 
 
 @mcp.custom_route("/health", methods=["GET"])
