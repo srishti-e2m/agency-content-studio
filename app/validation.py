@@ -3,9 +3,14 @@ import re
 
 PLACEHOLDER_RE = re.compile(r"\[[^\]\n]{2,60}\]")
 HASHTAG_RE = re.compile(r"(?:^|\s)#\w+")
-# Matches common Unicode emoji/pictograph ranges
-EMOJI_RE = re.compile(
-    r"[\U0001F300-\U0001FAFF\u2600-\u27BF]"
+# Matches flag pairs and ZWJ/modifier/variation-selector emoji sequences as single grapheme units
+EMOJI_SEQ_RE = re.compile(
+    r"(?:[\U0001F1E6-\U0001F1FF]{2}"
+    r"|[\U0001F300-\U0001FAFF\u2600-\u27BF](?:\uFE0F|\U0001F3FB-\U0001F3FF)?"
+    r"(?:\u200D[\U0001F300-\U0001FAFF\u2600-\u27BF](?:\uFE0F|\U0001F3FB-\U0001F3FF)?)*)"
+)
+TRAILING_EMOJI_WS_RE = re.compile(
+    r"(?:[\s\uFE0F\u200D\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF\U0001F300-\U0001FAFF\u2600-\u27BF])+$"
 )
 
 
@@ -14,7 +19,7 @@ def count_words(text: str) -> int:
 
 
 def count_emojis(text: str) -> int:
-    return len(EMOJI_RE.findall(text or ""))
+    return len(EMOJI_SEQ_RE.findall(text or ""))
 
 
 def find_placeholders(text: str) -> list[str]:
@@ -40,7 +45,7 @@ def validate_deterministic(draft: str, rules: list[str] | None = None) -> list[d
         passed: bool | None = None
         reason = ""
 
-        max_emoji = re.search(r"max\s+(\d+)\s+emoji", low)
+        max_emoji = re.search(r"(?:max(?:imum)?|at most)\s+(\d+)\s+emoji", low)
         if max_emoji:
             limit = int(max_emoji.group(1))
             actual = count_emojis(text)
@@ -58,11 +63,16 @@ def validate_deterministic(draft: str, rules: list[str] | None = None) -> list[d
             passed = "!" not in text
             reason = "Contains '!'" if not passed else "No '!'"
         elif "question at the end" in low or "end with a question" in low:
-            tail = text.rstrip(" \t\r\n\U0001F300-\U0001FAFF\u2600-\u27BF")
+            tail = TRAILING_EMOJI_WS_RE.sub("", text)
             passed = tail.endswith("?")
             reason = "Ends with '?'" if passed else "Does not end with '?'"
-        elif re.search(r"(?:under|max)\s+(\d+)\s+words", low):
-            limit = int(re.search(r"(?:under|max)\s+(\d+)\s+words", low).group(1))
+        elif re.search(r"\bunder\s+(\d+)\s+words", low):
+            limit = int(re.search(r"\bunder\s+(\d+)\s+words", low).group(1))
+            actual = count_words(text)
+            passed = actual < limit
+            reason = f"{actual} words (must be under {limit})"
+        elif re.search(r"(?:max(?:imum)?|at most)\s+(\d+)\s+words", low):
+            limit = int(re.search(r"(?:max(?:imum)?|at most)\s+(\d+)\s+words", low).group(1))
             actual = count_words(text)
             passed = actual <= limit
             reason = f"{actual} of max {limit} words"

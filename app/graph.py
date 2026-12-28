@@ -121,7 +121,11 @@ def validate_draft(llm, client: dict, draft: str, request: str,
     """Run deterministic checks + LLM evaluation on a draft."""
     rules = list(client.get("rules") or [])
     det_results = validate_deterministic(draft, rules)
-    det_failures = [r["reason"] or r["rule"] for r in det_results if not r["passed"]]
+    rule_failures = [
+        r["reason"] or r["rule"]
+        for r in det_results
+        if not r["passed"] and r["rule"] != "No unresolved placeholders"
+    ]
     placeholders = find_placeholders(draft)
 
     state_stub = {
@@ -162,16 +166,16 @@ def validate_draft(llm, client: dict, draft: str, request: str,
             "reason": "AI evaluation unavailable (skipped)",
         })
 
-    all_issues = det_failures + llm_issues
+    all_issues = rule_failures + llm_issues
     if placeholders and not follow_ups:
         follow_ups = [f"Please provide the missing details for: {', '.join(placeholders[:3])}"]
 
-    if llm_skipped and not det_failures:
+    if llm_skipped and not rule_failures and not placeholders:
         status = "skipped"
-    elif placeholders or follow_ups:
-        status = "needs_info" if not det_failures and not llm_issues else "failed"
     elif all_issues:
         status = "failed"
+    elif placeholders or follow_ups:
+        status = "needs_info"
     else:
         status = "passed"
 
@@ -233,6 +237,8 @@ def build_graph(llm, memory):
         )
         if not res["follow_up"] and state.get("follow_up"):
             res["follow_up"] = state["follow_up"]
+            if res["validation_status"] == "passed":
+                res["validation_status"] = "needs_info"
         return res
 
     def route(state: State):

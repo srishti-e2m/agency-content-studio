@@ -31,6 +31,7 @@ def _normalize_profile(profile: dict) -> dict:
         "facts": list(profile.get("facts") or []),
         "feedback": list(profile.get("feedback") or []),
         "drafts": list(profile.get("drafts") or []),
+        "validations": dict(profile.get("validations") or {}),
         "updated_at": profile.get("updated_at", ""),
     }
 
@@ -55,11 +56,7 @@ class Memory:
 
     def list_clients(self) -> list[dict]:
         """Return all registered clients from the central Supermemory registry."""
-        try:
-            return self._get_registry()
-        except Exception as exc:
-            print(f"memory.list_clients fallback: {exc}", flush=True)
-            return []
+        return self._get_registry()
 
     def register_client(self, client_id: str, name: str, category: str = "") -> None:
         clients = self._get_registry()
@@ -79,7 +76,14 @@ class Memory:
         except NotFoundError:
             return None
         saved = (doc.metadata or {}).get("profile")
-        return _normalize_profile(json.loads(saved)) if saved else None
+        if not saved:
+            return None
+        prof = _normalize_profile(json.loads(saved))
+        # Backward-compatible registry migration: register legacy clients without overwriting profile data
+        registry = self._get_registry()
+        if not any(c.get("client_id") == client_id for c in registry):
+            self.register_client(client_id, prof.get("name", client_id), prof.get("category", ""))
+        return prof
 
     def save_client(self, client_id: str, profile: dict) -> None:
         clean = _normalize_profile(profile)

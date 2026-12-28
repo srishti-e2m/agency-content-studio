@@ -48,11 +48,13 @@ export default function DraftReview({
 
   const statusLabel = getDraftStatus(post);
   const placeholders = findPlaceholders(post.draft);
+  const hasFollowUp = Boolean(post.follow_up && post.follow_up.trim());
   const canApprove =
     !busy &&
     !post.approved &&
     !post.needsRevalidation &&
     post.validation_status === "passed" &&
+    !hasFollowUp &&
     placeholders.length === 0;
 
   async function handleCopy() {

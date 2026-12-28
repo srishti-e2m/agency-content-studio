@@ -22,7 +22,7 @@ const DEFAULT_BRIEF = {
 };
 
 function makeEmptyWorkspace() {
-  return { brief: { ...DEFAULT_BRIEF }, post: null };
+  return { brief: { ...DEFAULT_BRIEF }, post: null, campaignClarifications: [] };
 }
 
 function buildRequestFromBrief(brief) {
@@ -136,11 +136,14 @@ export default function Home() {
     }));
   }
 
-  async function handleGenerate(overrideDetails = "") {
+  async function handleGenerate(extraTemporaryClarification = "") {
     const targetId = activeClientId;
     const ws = workspaceByClient[targetId] || makeEmptyWorkspace();
     const { request, campaignDetails } = buildRequestFromBrief(ws.brief);
-    const combinedDetails = [campaignDetails, overrideDetails].filter(Boolean).join(" | ");
+    const nextClarifications = extraTemporaryClarification
+      ? [...(ws.campaignClarifications || []), extraTemporaryClarification]
+      : ws.campaignClarifications || [];
+    const combinedDetails = [campaignDetails, ...nextClarifications].filter(Boolean).join(" | ");
     if (!request) return;
 
     setBusy(true);
@@ -158,6 +161,7 @@ export default function Home() {
         ...prev,
         [targetId]: {
           ...(prev[targetId] || makeEmptyWorkspace()),
+          campaignClarifications: nextClarifications,
           post: {
             ...res,
             request,
@@ -428,6 +432,7 @@ export default function Home() {
 
         {view === "studio" && activeClientId && (
           <BrandWorkspace
+            key={activeClientId}
             clientId={activeClientId}
             profile={profilesByClient[activeClientId]}
             missing={Boolean(missingClients[activeClientId])}
