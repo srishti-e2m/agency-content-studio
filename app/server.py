@@ -1,6 +1,7 @@
 """The MCP server Claude talks to."""
 import os
 from functools import lru_cache
+from threading import Lock
 
 import uvicorn
 from dotenv import load_dotenv
@@ -13,6 +14,14 @@ from app.memory import Memory
 
 load_dotenv()
 mcp = FastMCP("Agency Content Studio")
+_locks: dict[str, Lock] = {}
+_locks_guard = Lock()
+
+
+def _client_lock(client_id: str) -> Lock:
+    """Return a per-client lock so concurrent edits don't overwrite each other."""
+    with _locks_guard:
+        return _locks.setdefault(client_id, Lock())
 
 
 @lru_cache
@@ -32,10 +41,11 @@ def graph():
 def add_client(client_id: str, name: str, tone: str, audience: str,
                rules: list[str]) -> str:
     """Create or update a client's brand profile. client_id example: chai-corner"""
-    old = memory().get_client(client_id) or {}
-    memory().save_client(client_id, {
-        "name": name, "tone": tone, "audience": audience, "rules": rules,
-        "feedback": old.get("feedback", [])})
+    with _client_lock(client_id):
+        old = memory().get_client(client_id) or {}
+        memory().save_client(client_id, {
+            "name": name, "tone": tone, "audience": audience, "rules": rules,
+            "feedback": old.get("feedback", [])})
     return f"Saved {name}."
 
 
@@ -52,12 +62,13 @@ def review_post(client_id: str, draft: str, approved: bool,
                 feedback: str = "") -> str:
     """Record the user's verdict. Call only after the user has reviewed a draft.
     feedback is remembered for all future posts of this client."""
-    client = memory().get_client(client_id)
-    if client is None:
-        raise ValueError("Unknown client. Call add_client first.")
-    if feedback:
-        client["feedback"].append(feedback)
-        memory().save_client(client_id, client)
+    with _client_lock(client_id):
+        client = memory().get_client(client_id)
+        if client is None:
+            raise ValueError("Unknown client. Call add_client first.")
+        if feedback:
+            client["feedback"].append(feedback)
+            memory().save_client(client_id, client)
     if approved:
         memory().save_approved(client_id, draft)
     return "Saved." if feedback or approved else "Nothing to save."
@@ -76,11 +87,12 @@ def get_client(client_id: str) -> dict:
 def remove_feedback(client_id: str, feedback: str) -> str:
     """Delete one remembered feedback line. Only when the user asks.
     Pass the exact text as shown by get_client."""
-    client = get_client(client_id)
-    if feedback not in client["feedback"]:
-        raise ValueError("No such feedback. Call get_client for the exact text.")
-    client["feedback"].remove(feedback)
-    memory().save_client(client_id, client)
+    with _client_lock(client_id):
+        client = get_client(client_id)
+        if feedback not in client["feedback"]:
+            raise ValueError("No such feedback. Call get_client for the exact text.")
+        client["feedback"].remove(feedback)
+        memory().save_client(client_id, client)
     return "Removed."
 
 

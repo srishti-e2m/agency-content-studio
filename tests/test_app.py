@@ -68,3 +68,30 @@ def test_feedback_tools(monkeypatch):
     assert server.get_client("a")["feedback"] == ["be casual"]
     server.remove_feedback("a", "be casual")
     assert server.get_client("a")["feedback"] == []
+
+
+def test_concurrent_feedback(monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from app import server
+
+    sdk = FakeSDK()
+    orig_get = sdk.get
+
+    def slow_get(ns, id):
+        res = orig_get(ns, id)
+        time.sleep(0.05)   # widens the race window to verify the lock works
+        return res
+
+    sdk.get = slow_get
+    m = Memory(sdk)
+    m.save_client("a", {"name": "A", "feedback": []})
+    monkeypatch.setattr(server, "memory", lambda: m)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(server.review_post, "a", "draft", False, "fb1")
+        f2 = pool.submit(server.review_post, "a", "draft", False, "fb2")
+        f1.result()
+        f2.result()
+
+    assert sorted(server.get_client("a")["feedback"]) == ["fb1", "fb2"]
